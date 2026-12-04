@@ -184,9 +184,9 @@ export async function startHttpTransport(): Promise<HttpServer> {
       gatewayCredentials = { clientId, clientSecret };
     }
 
-    // Body cap runs only after S2S and credential checks so unauthenticated callers still get 401.
+    // Only POST reads an MCP body. Let the SDK handle all other methods.
     const contentLength = Number(firstHeader(req.headers['content-length']));
-    if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+    if (req.method === 'POST' && Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
       res.writeHead(413, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({

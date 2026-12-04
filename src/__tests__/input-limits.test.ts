@@ -85,13 +85,18 @@ function s2s(): string {
   return `${message},v1=${createHmac('sha256', S2S_SECRET).update(message).digest('hex')}`;
 }
 
-function post(port: number, headers: Record<string, string>, body: string, chunked = false) {
+function sendMcpRequest(
+  port: number,
+  headers: Record<string, string>,
+  body: string,
+  { method = 'POST', chunked = false } = {},
+) {
   return new Promise<{ status: number; body: string }>((resolve, reject) => {
     const req = httpRequest(
       {
         hostname: '127.0.0.1',
         port,
-        method: 'POST',
+        method,
         path: '/mcp',
         headers: {
           'content-type': 'application/json',
@@ -152,7 +157,7 @@ describe('HTTP request limits', () => {
 
   it('returns 413 with a JSON-RPC error for an oversized body with valid S2S', async () => {
     const port = await listen();
-    const res = await post(port, { 'x-gateway-s2s': s2s() }, OVERSIZED);
+    const res = await sendMcpRequest(port, { 'x-gateway-s2s': s2s() }, OVERSIZED);
     expect(res.status).toBe(413);
     expect(JSON.parse(res.body)).toEqual({
       jsonrpc: '2.0',
@@ -161,9 +166,15 @@ describe('HTTP request limits', () => {
     });
   });
 
+  it('returns 405 for an unsupported method with an oversized declared body', async () => {
+    const port = await listen();
+    const res = await sendMcpRequest(port, { 'x-gateway-s2s': s2s() }, OVERSIZED, { method: 'PUT' });
+    expect(res.status).toBe(405);
+  });
+
   it('returns 413 for an oversized chunked body with valid S2S', async () => {
     const port = await listen();
-    const res = await post(port, { 'x-gateway-s2s': s2s() }, OVERSIZED, true);
+    const res = await sendMcpRequest(port, { 'x-gateway-s2s': s2s() }, OVERSIZED, { chunked: true });
     expect(res.status).toBe(413);
     // No Content-Length, so the SDK transport (maxRequestBodySize) rejects it with its own body.
     const parsed = JSON.parse(res.body);
@@ -174,10 +185,10 @@ describe('HTTP request limits', () => {
   it('returns 401 (not 413) in gateway mode when credentials are missing', async () => {
     process.env.AUTH_MODE = 'gateway';
     const port = await listen();
-    const res = await post(port, { 'x-gateway-s2s': s2s() }, OVERSIZED);
+    const res = await sendMcpRequest(port, { 'x-gateway-s2s': s2s() }, OVERSIZED);
     expect(res.status).toBe(401);
     expect(res.body).toContain('X-Printix-Client-ID');
-    const withCreds = await post(
+    const withCreds = await sendMcpRequest(
       port,
       { 'x-gateway-s2s': s2s(), 'x-printix-client-id': 'a', 'x-printix-client-secret': 'b' },
       OVERSIZED,
@@ -187,15 +198,15 @@ describe('HTTP request limits', () => {
 
   it('still returns 401 for oversized bodies with missing or invalid S2S', async () => {
     const port = await listen();
-    const missing = await post(port, {}, OVERSIZED);
-    const invalid = await post(port, { 'x-gateway-s2s': 't=1,v1=deadbeef' }, OVERSIZED);
+    const missing = await sendMcpRequest(port, {}, OVERSIZED);
+    const invalid = await sendMcpRequest(port, { 'x-gateway-s2s': 't=1,v1=deadbeef' }, OVERSIZED);
     expect(missing.status).toBe(401);
     expect(invalid.status).toBe(401);
   });
 
   it('serves a normal initialize and tools/list', async () => {
     const port = await listen();
-    const init = await post(
+    const init = await sendMcpRequest(
       port,
       { 'x-gateway-s2s': s2s() },
       JSON.stringify({
@@ -206,7 +217,7 @@ describe('HTTP request limits', () => {
       }),
     );
     expect(init.status).toBe(200);
-    const list = await post(
+    const list = await sendMcpRequest(
       port,
       { 'x-gateway-s2s': s2s() },
       JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
@@ -218,7 +229,7 @@ describe('HTTP request limits', () => {
   it('rejects tools/call with >10000 argument elements without dispatching', async () => {
     const port = await listen();
     const call = (id: number, args: unknown) =>
-      post(
+      sendMcpRequest(
         port,
         { 'x-gateway-s2s': s2s() },
         JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'printix_list_groups', arguments: args } }),
