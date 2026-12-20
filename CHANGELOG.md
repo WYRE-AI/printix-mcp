@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Upgraded `@modelcontextprotocol/sdk` from `1.30.0` to `1.32.1` and enforced a 256 KiB
+  (262144 bytes) request-body limit for `POST /mcp`, plus a 10,000-element tool-input limit.
+- Addresses `CVE-2026-111768` (`GHSA-46jr-4wx8-v453`) and `GHSA-f897-62hf-6gxq`.
+
 ### Fixed
 
 - Preserve the MCP SDK's method responses for authenticated non-POST requests to `/mcp`,
